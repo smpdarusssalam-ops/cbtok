@@ -1,0 +1,65 @@
+/* CBT FWA - PATCH LOGIN BRIDGE
+   Tempel untuk menggantikan fungsi cbtRpc dan cbtFinishRpc di index.html.
+   Jangan ubah nilai CBT_API_URL yang sudah benar di file Anda.
+*/
+function cbtRpc(method, args, success, failure) {
+  if (!CBT_API_URL || CBT_API_URL.indexOf('https://') !== 0 || CBT_API_URL.indexOf('GANTI_') !== -1) {
+    if (failure) failure(new Error('URL Web App Apps Script belum diatur pada CBT_API_URL.'));
+    return;
+  }
+
+  const id = 'cbt_' + Date.now() + '_' + (++cbtRpcCounter);
+  const frame = document.createElement('iframe');
+  frame.name = 'cbt_rpc_' + id;
+  // Hindari display:none karena beberapa browser membatasi pemrosesan iframe tersembunyi.
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = CBT_API_URL;
+  form.target = frame.name;
+  form.enctype = 'application/x-www-form-urlencoded';
+  form.acceptCharset = 'UTF-8';
+  form.style.display = 'none';
+
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'payload';
+  input.value = JSON.stringify({id:id, method:String(method), args:Array.isArray(args) ? args : []});
+  form.appendChild(input);
+
+  cbtRpcFrames[id] = {
+    frame: frame,
+    form: form,
+    success: success,
+    failure: failure,
+    timer: setTimeout(function() {
+      cbtFinishRpc(id, false, new Error(
+        'Server menerima URL, tetapi balasan POST tidak diterima. Pastikan Code.gs terbaru sudah di-deploy sebagai Web App, aksesnya Anyone, lalu muat ulang halaman.'
+      ));
+    }, 30000)
+  };
+
+  document.body.appendChild(frame);
+  document.body.appendChild(form);
+  try {
+    form.submit();
+  } catch (e) {
+    cbtFinishRpc(id, false, new Error('Gagal mengirim permintaan login: ' + (e.message || e)));
+  }
+}
+
+function cbtFinishRpc(id, ok, value) {
+  const job = cbtRpcFrames[id];
+  if (!job) return;
+  clearTimeout(job.timer);
+  delete cbtRpcFrames[id];
+  try { if (job.form && job.form.parentNode) job.form.parentNode.removeChild(job.form); } catch(e) {}
+  try { if (job.frame && job.frame.parentNode) job.frame.parentNode.removeChild(job.frame); } catch(e) {}
+  if (ok) {
+    if (job.success) job.success(value);
+  } else if (job.failure) {
+    job.failure(value);
+  }
+}
